@@ -101,7 +101,7 @@ export default function App() {
   return (
     <KeyboardAvoidingView
       style={styles.safe}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       {screen === "register" && (
         <RegisterScreen
@@ -338,7 +338,9 @@ function NotificationScreen({ users, currentUser, onBack, onReload }) {
       </View>
       <Text style={styles.label}>Selecionar usuário</Text>
       <TouchableOpacity style={styles.select} onPress={() => setOpen(!open)}>
-        <Text style={selected ? styles.selectText : styles.placeholder}>
+        <Text
+          style={selected ? styles.selectText : styles.placeholder}
+        >
           {selected?.nome || "Escolha um usuário"}
         </Text>
         <Text style={styles.chevron}>{open ? "⌃" : "⌄"}</Text>
@@ -419,6 +421,8 @@ function Footer({ text, action, onPress }) {
     </View>
   );
 }
+
+/////////////////////////////////////////////////////////////////////// STYLES
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: "#f7f9fc" },

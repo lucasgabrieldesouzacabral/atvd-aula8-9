@@ -11,7 +11,7 @@
   "dependencies": {
     "eas-cli": "^21.8.0",
     "expo": "~54.0.35",
-    "expo-constants": "~18.0.13",
+    "expo-constants": "~18.0.14",
     "expo-device": "~8.0.10",
     "expo-notifications": "~0.32.17",
     "expo-status-bar": "~3.0.9",
