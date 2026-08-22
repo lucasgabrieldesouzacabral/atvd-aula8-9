@@ -1,18 +1,22 @@
-
 import React, { useEffect, useState } from "react";
 import {
-  View,
-  Text,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
+  Text,
   TextInput,
   TouchableOpacity,
-  Alert,
+  View,
 } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as Device from "expo-device";
 import Constants from "expo-constants";
 
+const SUPABASE_URL = "https://cgdkhufktnclezagrhek.supabase.co/rest/v1";
+const SUPABASE_KEY = "sb_publishable_IPsf8cTazQXIOxTS-EvkdQ_G7bVSGCj";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -22,239 +26,505 @@ Notifications.setNotificationHandler({
   }),
 });
 
+async function obterTokenPush() {
+  if (!Device.isDevice)
+    throw new Error("Use um dispositivo físico para obter o token.");
+  const { status: atual } = await Notifications.getPermissionsAsync();
+  const { status } =
+    atual === "granted"
+      ? { status: atual }
+      : await Notifications.requestPermissionsAsync();
+  if (status !== "granted") throw new Error("Permissão de notificação negada.");
+  const projectId =
+    Constants?.expoConfig?.extra?.eas?.projectId ||
+    Constants?.easConfig?.projectId;
+  if (!projectId) throw new Error("ProjectId não encontrado no app.json.");
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "default",
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+  }
+  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+}
+
+async function supabase(path, options = {}) {
+  const response = await fetch(`${SUPABASE_URL}${path}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(detail || `Erro na API (${response.status}).`);
+  }
+  const body = await response.text();
+  return body ? JSON.parse(body) : null;
+}
+
 export default function App() {
-  const [token, setToken] = useState("");
-  const [erro, setErro] = useState("");
-  const [status, setStatus] = useState("Iniciando...");
-  const [titulo, setTitulo] = useState("");  /////////////////////
-  const [mensagem, setMensagem] = useState("");///////////////////////
+  const [screen, setScreen] = useState("register");
+  const [pushToken, setPushToken] = useState("");
+  const [tokenStatus, setTokenStatus] = useState(
+    "Capturando token do dispositivo...",
+  );
+  const [currentUser, setCurrentUser] = useState(null);
+  const [users, setUsers] = useState([]);
 
   useEffect(() => {
-    obterToken();
+    obterTokenPush()
+      .then((value) => {
+        setPushToken(value);
+        setTokenStatus("Token capturado automaticamente do seu dispositivo.");
+      })
+      .catch((error) => setTokenStatus(error.message));
   }, []);
 
-  
-
-  
-  async function obterToken() {
+  async function loadUsers() {
     try {
-      setStatus("Verificando dispositivo...");
-
-      if (!Device.isDevice) {
-        setErro("Use um dispositivo físico.");
-        return;
-      }
-
-      setStatus("Solicitando permissões...");
-
-      const { status: existingStatus } =
-        await Notifications.getPermissionsAsync();
-
-      let finalStatus = existingStatus;
-
-      if (existingStatus !== "granted") {
-        const { status } =
-          await Notifications.requestPermissionsAsync();
-
-        finalStatus = status;
-      }
-
-      if (finalStatus !== "granted") {
-        setErro("Permissão de notificação negada.");
-        return;
-      }
-
-      const projectId =
-        Constants?.expoConfig?.extra?.eas?.projectId ||
-        Constants?.easConfig?.projectId;
-
-      if (!projectId) {
-        setErro(
-          "ProjectId não encontrado. Verifique o app.json."
-        );
-        return;
-      }
-
-      setStatus("Obtendo token...");
-
-      const pushToken = await Notifications.getExpoPushTokenAsync({
-        projectId,
-      });
-
-      setToken(pushToken.data);
-      setStatus("Token obtido com sucesso!");
-
-      console.log("EXPO PUSH TOKEN:");
-      console.log(pushToken.data);
-    } catch (e) {
-      console.log(e);
-      setErro(JSON.stringify(e, null, 2));
+      setUsers(await supabase("/usuario?select=*&order=nome.asc"));
+    } catch (error) {
+      Alert.alert("Erro", "Não foi possível carregar os usuários.");
     }
   }
-  
-///////////////////////
+
+  function goToNotifications(user) {
+    setCurrentUser(user);
+    setScreen("notifications");
+    loadUsers();
+  }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.header}>Enviar Notificação</Text> 
-
-      <Text style={styles.label}>Token do dispositivo</Text>
-      <TextInput
-        style={styles.input}
-        value={token}
-        onChangeText={setToken}   //colocando o direta no token no input 
-        placeholder="ExponentPushToken[...]"
-        editable={false}
-        selectTextOnFocus
-      />
-
-
-      <Text style={styles.label}>Título da mensagem </Text> 
-      <TextInput
-        style={styles.input}
-        value={titulo}
-        onChangeText={setTitulo}
-        placeholder="Ex: Promoção Especial"
-      />
-      <Text style={styles.helpText}>Título que aparecerá na notificação.</Text>
-
-      <Text style={styles.label}>Mensagem</Text> 
-      <TextInput
-        style={[styles.input, styles.textarea]}
-        value={mensagem}
-        onChangeText={setMensagem}
-        placeholder="Digite sua mensagem..."
-        multiline
-      />
-      <Text style={styles.helpText}>Mensagem que será enviada na notificação.</Text>
-
-      <TouchableOpacity
-        style={styles.button}
-        onPress={() => enviarNotificacao(token, titulo, mensagem, setTitulo, setMensagem)}
-      >
-        <Text style={styles.buttonText}>Enviar Notificação</Text>
-      </TouchableOpacity>
-
-      {erro ? (
-        <>
-          <Text style={styles.label}>Erro:</Text> 
-          <Text style={styles.erro}>{erro}</Text>
-        </>
-      ) : null}
-    </ScrollView>
+    <KeyboardAvoidingView
+      style={styles.safe}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      {screen === "register" && (
+        <RegisterScreen
+          token={pushToken}
+          tokenStatus={tokenStatus}
+          onLogin={() => setScreen("login")}
+          onRegistered={() => setScreen("login")}
+        />
+      )}
+      {screen === "login" && (
+        <LoginScreen
+          onRegister={() => setScreen("register")}
+          onLogin={goToNotifications}
+        />
+      )}
+      {screen === "notifications" && (
+        <NotificationScreen
+          users={users}
+          currentUser={currentUser}
+          onBack={() => setScreen("login")}
+          onReload={loadUsers}
+        />
+      )}
+    </KeyboardAvoidingView>
   );
 }
 
-  async function enviarNotificacao(token, titulo, mensagem, setTitulo, setMensagem) {
-    if (!mensagem || !mensagem.trim()) {
-      Alert.alert('Atenção', 'Digite uma mensagem.');
-      return;
-    }
+function Brand() {
+  return (
+    <View style={styles.brand}>
+      <Text style={styles.brandIcon}>!</Text>
+    </View>
+  );
+}
 
-    if (!token) {
-      Alert.alert('Atenção', 'Token do dispositivo não encontrado.');
-      return;
-    }
+function Field({ label, ...props }) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        style={styles.input}
+        placeholderTextColor="#98a2b3"
+        {...props}
+      />
+    </View>
+  );
+}
 
+function RegisterScreen({ token, tokenStatus, onLogin, onRegistered }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function register() {
+    if (!name.trim() || !email.trim() || !password)
+      return Alert.alert("Atenção", "Preencha todos os campos.");
+    if (!token)
+      return Alert.alert(
+        "Atenção",
+        "Aguarde o token do dispositivo ser capturado.",
+      );
+    setLoading(true);
     try {
-      const resposta = await fetch('https://exp.host/--/api/v2/push/send', { //&#39 da erro? pq? é uma entidade HTML
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Accept-Encoding': 'gzip, deflate',
-          'Content-Type': 'application/json',
-        },
+      await supabase("/usuario", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
         body: JSON.stringify({
-          to: token,
-          sound: 'default',
-          title: titulo || 'Nova notificação',
-          body: mensagem,
-          data: { origem: 'painel' },
+          nome: name.trim(),
+          email: email.trim().toLowerCase(),
+          senha: password,
+          token,
         }),
       });
-
-      if (!resposta.ok) {
-        const text = await resposta.text();
-        console.log('Push error response:', resposta.status, text);
-        Alert.alert('Erro', `Falha no envio (${resposta.status}).`);
-        return;
-      }
-
-      const resultado = await resposta.json();
-      console.log('Push enviado:', resultado);
-
-      Alert.alert('Sucesso', 'Notificação enviada!');
-
-      if (typeof setTitulo === 'function') setTitulo('');
-      if (typeof setMensagem === 'function') setMensagem('');
+      Alert.alert("Cadastro realizado", "Agora entre com seu e-mail e senha.");
+      onRegistered();
     } catch (error) {
-      console.log(error);
-
-      Alert.alert('Erro', 'Não foi possível enviar a notificação.');
+      Alert.alert("Não foi possível cadastrar", error.message);
+    } finally {
+      setLoading(false);
     }
   }
 
+  return (
+    <ScreenScroll>
+      <Brand />
+      <Text style={styles.title}>Cadastro</Text>
+      <Text style={styles.subtitle}>Crie sua conta para começar</Text>
+      <Field
+        label="Nome"
+        value={name}
+        onChangeText={setName}
+        placeholder="Digite seu nome"
+        autoCapitalize="words"
+      />
+      <Field
+        label="E-mail"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="Digite seu e-mail"
+        keyboardType="email-address"
+        autoCapitalize="none"
+      />
+      <Field
+        label="Senha"
+        value={password}
+        onChangeText={setPassword}
+        placeholder="Digite sua senha"
+        secureTextEntry
+      />
+      <Field
+        label="Token do aparelho"
+        value={token}
+        placeholder="Aguardando token..."
+        editable={false}
+      />
+      <Text style={styles.tokenStatus}>{tokenStatus}</Text>
+      <ActionButton title="Cadastrar" onPress={register} loading={loading} />
+      <Footer text="Já tem uma conta?" action="Entrar" onPress={onLogin} />
+    </ScreenScroll>
+  );
+}
+
+function LoginScreen({ onRegister, onLogin }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function login() {
+    if (!email.trim() || !password)
+      return Alert.alert("Atenção", "Informe e-mail e senha.");
+    setLoading(true);
+    try {
+      const result = await supabase(
+        `/usuario?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&senha=eq.${encodeURIComponent(password)}&select=*`,
+      );
+      if (!result.length)
+        return Alert.alert(
+          "Login inválido",
+          "O e-mail ou a senha estão incorretos.",
+        );
+      onLogin(result[0]);
+    } catch (error) {
+      Alert.alert("Erro", "Não foi possível realizar o login.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <ScreenScroll>
+      <Brand />
+      <Text style={styles.title}>Login</Text>
+      <Text style={styles.subtitle}>Acesse sua conta</Text>
+      <Field
+        label="E-mail"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="Digite seu e-mail"
+        keyboardType="email-address"
+        autoCapitalize="none"
+      />
+      <Field
+        label="Senha"
+        value={password}
+        onChangeText={setPassword}
+        placeholder="Digite sua senha"
+        secureTextEntry
+      />
+      <ActionButton title="Entrar" onPress={login} loading={loading} />
+      <Footer
+        text="Não tem uma conta?"
+        action="Criar conta"
+        onPress={onRegister}
+      />
+    </ScreenScroll>
+  );
+}
+
+function NotificationScreen({ users, currentUser, onBack, onReload }) {
+  const [selected, setSelected] = useState(null);
+  const [title, setTitle] = useState("");
+  const [message, setMessage] = useState("");
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  async function send() {
+    if (!selected) return Alert.alert("Atenção", "Selecione um usuário.");
+    if (!message.trim()) return Alert.alert("Atenção", "Digite uma mensagem.");
+    setLoading(true);
+    try {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          to: selected.token,
+          sound: "default",
+          title: title.trim() || "Nova notificação",
+          body: message.trim(),
+          data: { origem: "painel", remetente: currentUser?.email },
+        }),
+      }); ///////////////////////////////////////
+      const result = await response.json();
+      if (!response.ok || result.data?.status === "error")
+        throw new Error("O serviço de notificações recusou o envio.");
+      Alert.alert("Sucesso", `Notificação enviada para ${selected.nome}.`);
+      setTitle("");
+      setMessage("");
+    } catch (error) {
+      Alert.alert("Erro", error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <ScreenScroll>
+      <View style={styles.topBar}>
+        <TouchableOpacity onPress={onBack}>
+          <Text style={styles.back}>‹</Text>
+        </TouchableOpacity>
+        <View>
+          <Text style={styles.screenTitle}>Enviar Notificação</Text>
+          <Text style={styles.screenSubtitle}>
+            Envie uma notificação push para um usuário
+          </Text>
+        </View>
+        <TouchableOpacity onPress={onReload}>
+          <Text style={styles.reload}>↻</Text>
+        </TouchableOpacity>
+      </View>
+      <Text style={styles.label}>Selecionar usuário</Text>
+      <TouchableOpacity style={styles.select} onPress={() => setOpen(!open)}>
+        <Text style={selected ? styles.selectText : styles.placeholder}>
+          {selected?.nome || "Escolha um usuário"}
+        </Text>
+        <Text style={styles.chevron}>{open ? "⌃" : "⌄"}</Text>
+      </TouchableOpacity>
+      {open && (
+        <View style={styles.options}>
+          {users.map((user) => (
+            <TouchableOpacity
+              key={user.id || user.email}
+              style={styles.option}
+              onPress={() => {
+                setSelected(user);
+                setOpen(false);
+              }}
+            >
+              <Text style={styles.optionText}>{user.nome}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+      <Field
+        label="Título"
+        value={title}
+        onChangeText={setTitle}
+        placeholder="Digite o título da notificação"
+      />
+      <Field
+        label="Mensagem"
+        value={message}
+        onChangeText={setMessage}
+        placeholder="Digite a mensagem da notificação"
+        multiline
+        maxLength={200}
+      />
+      <Text style={styles.counter}>{message.length}/200</Text>
+      <Text style={styles.info}>O token será usado automaticamente</Text>
+      <ActionButton
+        title="Enviar notificação"
+        onPress={send}
+        loading={loading}
+      />
+    </ScreenScroll>
+  );
+}
+
+function ScreenScroll({ children }) {
+  return (
+    <ScrollView
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  );
+}
+function ActionButton({ title, onPress, loading }) {
+  return (
+    <TouchableOpacity
+      style={styles.button}
+      onPress={onPress}
+      disabled={loading}
+    >
+      {loading ? (
+        <ActivityIndicator color="#fff" />
+      ) : (
+        <Text style={styles.buttonText}>{title}</Text>
+      )}
+    </TouchableOpacity>
+  );
+}
+function Footer({ text, action, onPress }) {
+  return (
+    <View style={styles.footer}>
+      <Text style={styles.footerText}>{text} </Text>
+      <TouchableOpacity onPress={onPress}>
+        <Text style={styles.link}>{action}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#f7f9fc" },
   container: {
     flexGrow: 1,
-    padding: 20,
+    padding: 28,
+    paddingTop: 52,
     justifyContent: "center",
   },
-  titulo: {
-    fontSize: 24,
-    fontWeight: "bold",
-    marginBottom: 20,
+  brand: {
+    width: 58,
+    height: 58,
+    borderRadius: 14,
+    backgroundColor: "#146bea",
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
   },
-  label: {
-    fontSize: 16,
-    fontWeight: "bold",
-    marginTop: 15,
+  brandIcon: {
+    color: "#fff",
+    fontSize: 34,
+    fontWeight: "800",
   },
-  texto: {
+  title: {
+    color: "#182338",
+    fontSize: 28,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  subtitle: {
+    color: "#6c7585",
+    fontSize: 14,
+    textAlign: "center",
+    marginTop: 4,
+    marginBottom: 18,
+  },
+  field: { marginTop: 13 },
+  label: { color: "#1b2435", fontSize: 13, fontWeight: "700", marginBottom: 7 },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#dce2eb",
+    borderRadius: 9,
+    backgroundColor: "#fff",
+    paddingHorizontal: 14,
+    color: "#1b2435",
     fontSize: 14,
   },
-  token: {
-    fontSize: 12,
-    marginTop: 10,
-  },
-  erro: {
-    color: "red",
-    marginTop: 10,
-  },
-  header: {
-    fontSize: 22,
-    fontWeight: "700",
-    textAlign: "center",
-    marginBottom: 20,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: "#dcdcdc",
-    borderRadius: 8,
-    padding: 12,
-    marginTop: 8,
-    backgroundColor: "#fff",
-  },
-  textarea: {
-    height: 140,
-    textAlignVertical: "top",
-  },
-  helpText: {
-    color: "#6b6b6b",
-    marginTop: 8,
-    marginBottom: 8,
-  },
+  tokenStatus: { color: "#6c7585", fontSize: 12, marginTop: 8 },
   button: {
-    backgroundColor: "#0066cc",
-    paddingVertical: 14,
-    borderRadius: 10,
-    marginTop: 20,
+    minHeight: 48,
+    backgroundColor: "#146bea",
+    borderRadius: 8,
     alignItems: "center",
+    justifyContent: "center",
+    marginTop: 22,
   },
-  buttonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "700",
+  buttonText: { color: "#fff", fontSize: 15, fontWeight: "800" },
+  footer: { flexDirection: "row", justifyContent: "center", marginTop: 18 },
+  footerText: { color: "#6c7585", fontSize: 13 },
+  link: { color: "#146bea", fontSize: 13, fontWeight: "800" },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 28,
+    gap: 12,
   },
+  back: { color: "#182338", fontSize: 34, lineHeight: 34 },
+  reload: { color: "#146bea", fontSize: 25, marginLeft: "auto" },
+  screenTitle: { color: "#182338", fontSize: 20, fontWeight: "800" },
+  screenSubtitle: { color: "#6c7585", fontSize: 12, marginTop: 2 },
+  select: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#dce2eb",
+    borderRadius: 9,
+    backgroundColor: "#fff",
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  selectText: { color: "#1b2435" },
+  placeholder: { color: "#98a2b3" },
+  chevron: { color: "#657184", fontSize: 18 },
+  options: {
+    backgroundColor: "#fff",
+    borderRadius: 8,
+    marginTop: 4,
+    elevation: 4,
+    shadowColor: "#182338",
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+  },
+  option: { padding: 14, borderBottomWidth: 1, borderBottomColor: "#eef1f5" },
+  optionText: { color: "#182338", fontWeight: "600" },
+  counter: { textAlign: "right", color: "#8993a3", fontSize: 11, marginTop: 5 },
+  info: {
+    color: "#2564b3",
+    backgroundColor: "#e8f2ff",
+    padding: 10,
+    borderRadius: 7,
+    fontSize: 12,
+    marginTop: 16,
+  },
+  textarea: { minHeight: 110, textAlignVertical: "top", paddingTop: 13 },
+  erro: { color: "#c62828" },
 });
